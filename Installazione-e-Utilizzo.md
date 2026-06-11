@@ -58,8 +58,18 @@ Una volta installato il modulo, ecco come importare la topologia della centrale 
 3. **Discovery e Importazione XML:**
    - Clicca sul pulsante **Discover** in basso nella toolbar.
    - Apparirà un popup di configurazione. Clicca su **PC...** per caricare il file XML generato dal tool di configurazione della centrale AM-8200N.
+   - Seleziona il **Tipo Device** dal menu a tendina (vedi sotto): `ModbusTcp` (default) oppure `ModbusGateway`.
    - Nello stesso popup, imposta l'**IP Modbus** della centrale, la **Porta** (di default 502) e il **Device Address Start** (indirizzo slave Modbus di partenza, default 101).
    - Clicca **OK**. Il file verrà caricato sulla station e il sistema leggerà automaticamente tutta la topologia (centrali, loop, sensori e sottomoduli M720).
+
+   > **Tipo Device — `ModbusTcp` vs `ModbusGateway`**
+   >
+   > | Scelta | Rete creata | Device creati | Quando usarla |
+   > |--------|-------------|---------------|----------------|
+   > | **ModbusTcp** (default) | `BModbusTcpNetwork` | `BModbusTcpDevice` (IP/porta su ogni device) | Ogni centrale ha un proprio endpoint TCP dedicato |
+   > | **ModbusGateway** | `BModbusTcpGateway` | `BModbusTcpGatewayDevice` (IP/porta condivisi dalla rete, device indirizzati per `deviceAddress`) | Più centrali dietro un unico gateway Modbus |
+   >
+   > I point creati sotto `points/` sono identici nei due casi. La creazione della rete è **IP-aware**: reti su IP diversi convivono senza problemi; se invece esiste già una rete sullo **stesso IP ma di tipo diverso**, l'import si interrompe con un messaggio di **Topology Conflict** invece di sovrascrivere la rete esistente.
 
 4. **Revisione dei Dispositivi:**
    - Nel pannello superiore (Learn pane) apparirà un albero con le centrali trovate e, sotto ognuna, i relativi dispositivi ordinati per Loop e Posizione.
@@ -69,9 +79,9 @@ Una volta installato il modulo, ecco come importare la topologia della centrale 
 5. **Commit nel Database Modbus:**
    - Una volta verificata la lista, clicca su **Commit** nella toolbar.
    - Il modulo eseguirà automaticamente le seguenti operazioni:
-     - Creerà (o userà) una rete `ModbusTcpNetwork` sotto `/Drivers`.
+     - Creerà (o riuserà, in base all'IP) una rete `ModbusTcpNetwork` o `ModbusTcpGateway` sotto `/Drivers`, secondo il Tipo Device scelto.
      - Creerà un device speciale chiamato **CENTRALE** contenente i comandi generali (Silenzia, Reset, ecc.) e gli allarmi di tutte le zone.
-     - Creerà un **ModbusTcpDevice** specifico per ogni centrale fisica importata.
-     - Genererà l'albero completo per ogni Loop, inserendo i **Point Modbus** con gli indirizzi calcolati automaticamente per lo stato (Enum) e la misurazione (Numeric), collegandoli logicamente.
+     - Creerà un device specifico (`ModbusTcpDevice` o `ModbusTcpGatewayDevice`) per ogni centrale fisica importata.
+     - Genererà l'albero completo per ogni Loop, inserendo i **Point Modbus** con gli indirizzi calcolati automaticamente per lo stato (Enum) e la misurazione (Numeric, letta come **signed integer** così la centrale che risponde `-1` sui registri non programmati viene interpretata correttamente), collegandoli logicamente.
 
 A questo punto la rete Modbus sarà configurata in modo esatto e basterà avviarla per avviare il polling dalla rete antincendio!
