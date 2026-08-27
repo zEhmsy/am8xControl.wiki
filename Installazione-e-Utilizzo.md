@@ -4,6 +4,27 @@ Se stai utilizzando una release ufficiale di `am8xControl` (con i moduli `.jar` 
 
 ---
 
+## 0. Aggiornamento da una 3.x
+
+Se sulla station c'è già una 3.x, **fai una copia del `config.bog` prima di sostituire i jar.**
+
+```
+<station home>/stations/<NomeStation>/config.bog
+```
+
+Nella 4.0 il servizio è passato da `BComponent` a `BAbstractService` — cambio necessario perché il componente potesse andare in fault e mostrare l'errore nell'albero. È una modifica additiva ed è stata verificata: caricando un `config.bog` scritto dalla 3.1.1, la configurazione del servizio, l'albero Modbus e il discovery report vengono conservati, e i cinque slot nuovi (`status`, `faultCause`, `enabled`, `displayNameFormat`, `moduleVersion`) compaiono con i valori di default. Anche il ritorno alla 3.1.1 funziona: gli slot che il codice vecchio non conosce vengono semplicemente ignorati.
+
+Il test però è stato fatto su una station di prova con due centrali e 24 dispositivi, senza modifiche manuali all'albero. Su un impianto grande, o dove qualcuno abbia aggiunto link ed estensioni a mano, la copia di sicurezza resta la mossa giusta.
+
+**Come aggiornare:**
+
+1. Copia il `config.bog` da qualche parte al sicuro.
+2. Ferma la station (su Windows il servizio tiene aperti i jar dei moduli: finché gira, la copia fallisce).
+3. Sostituisci `am8xControl-rt.jar` e `am8xControl-wb.jar` nella cartella `modules`.
+4. Riavvia la station e apri il servizio: la property `moduleVersion` deve riportare la versione e il commit della build che hai appena installato.
+
+---
+
 ## 1. Importazione del Certificato nel User Trust Store
 
 Poiché i moduli sono firmati con un certificato *self-signed* (autofirmato), Niagara bloccherà l'esecuzione dei moduli a meno che tu non importi il certificato di firma all'interno del tuo **User Trust Store**.
@@ -22,10 +43,10 @@ Poiché i moduli sono firmati con un certificato *self-signed* (autofirmato), Ni
 
 Una volta importato il certificato, puoi procedere all'installazione dei moduli fisici:
 
-1. Estrai il file `.zip` della release. Troverai due file JAR:
+1. Scarica dalla [pagina della release](https://github.com/zEhmsy/am8xControl/releases/latest) i due file JAR allegati:
    - `am8xControl-rt.jar`
    - `am8xControl-wb.jar`
-2. Chiudi il Niagara Workbench (e assicurati che il demone Niagara sia fermo o riavvialo dopo il prossimo passaggio).
+2. Chiudi il Niagara Workbench e **ferma il demone Niagara**. Non è un consiglio di prudenza: a demone acceso Windows tiene aperti i jar dei moduli e la copia fallisce con un errore di accesso.
 3. Copia entrambi i file `.jar` all'interno della cartella `modules` della tua installazione Niagara.
    - *Percorso tipico su Windows:* `C:\Niagara\Niagara-4.15.x.x\modules\`
 4. (Opzionale, per installazione su JACE/Edge) Se devi usare il modulo su un dispositivo target:
@@ -61,6 +82,8 @@ Una volta installato il modulo, ecco come importare la topologia della centrale 
    - Seleziona il **Tipo Device** dal menu a tendina (vedi sotto): `ModbusTcp` (default) oppure `ModbusGateway`.
    - Nello stesso popup, imposta l'**IP Modbus** della centrale, la **Porta** (di default 502) e il **Device Address Start** (indirizzo slave Modbus di partenza, default 101).
    - Clicca **OK**. Il file verrà caricato sulla station e il sistema leggerà automaticamente tutta la topologia (centrali, loop, sensori e sottomoduli M720).
+   - Dalla 4.0 il discover è un **job Niagara**: sopra la tabella compare una barra con la percentuale e il pulsante di annullamento. Non serve più attendere a occhio, e un import lungo non lascia la tabella vuota. Il job è visibile anche sotto `/Services/JobService`.
+   - Se qualcosa va storto (XML illeggibile, `/Drivers` assente, rete Modbus non creabile), il servizio va **in fault**: nell'albero appare in rosso con la causa leggibile nella property `faultCause`. Torna normale da solo al primo import riuscito.
 
    > **Tipo Device — `ModbusTcp` vs `ModbusGateway`**
    >
@@ -85,3 +108,35 @@ Una volta installato il modulo, ecco come importare la topologia della centrale 
      - Genererà l'albero completo per ogni Loop, inserendo i **Point Modbus** con gli indirizzi calcolati automaticamente per lo stato (Enum) e la misurazione (Numeric, letta come **signed integer** così la centrale che risponde `-1` sui registri non programmati viene interpretata correttamente), collegandoli logicamente.
 
 A questo punto la rete Modbus sarà configurata in modo esatto e basterà avviarla per avviare il polling dalla rete antincendio!
+
+---
+
+## 5. Dopo l'import: tag, hierarchy e display name
+
+Queste tre cose sono novità della 4.0 e non richiedono di rifare l'import: valgono anche su un albero già esistente.
+
+### Tag `am8x`
+
+Ogni punto importato porta i tag `am8x:panel`, `am8x:loop`, `am8x:position`, `am8x:channel`, `am8x:zone`, `am8x:deviceType` e `am8x:kind`. Sono **impliciti**, cioè calcolati al volo dal nome dello slot e dalla posizione nell'albero: non occupano spazio nel `config.bog` e non restano disallineati se un punto viene rinominato. Li trovi nella scheda *Tags* del property sheet e sono interrogabili da qualunque strumento che usi i tag Niagara.
+
+Perché funzionino, trascina **`Am8xTagDictionary`** dalla palette `am8xControl` dentro `/Services/TagDictionaryService`. Essendo calcolati, i tag compaiono anche sugli alberi importati con versioni precedenti del modulo: non serve rifare l'import.
+
+### Hierarchy
+
+Nella palette ci sono due hierarchy pronte, da trascinare in `/Services/HierarchyService`. Non richiedono configurazione, ma **richiedono che `Am8xTagDictionary` sia già installato**: senza quello i tag `am8x:*` non esistono e le hierarchy restano vuote.
+
+| Hierarchy | Struttura | Quando usarla |
+|---|---|---|
+| **`AM8x_PerCentrale`** | centrale → loop → zona → dispositivo | Consigliata con **più centrali**: i numeri di zona si ripetono fra centrali diverse, e una gerarchia che parte dalla zona le fonderebbe in un nodo solo |
+| **`AM8x_PerZona`** | zona → dispositivo | Variante piatta per impianti a **centrale singola**, dove il livello centrale aggiungerebbe solo un nodo inutile |
+
+> ⚠️ **Punti senza zona.** Il tag `am8x:zone` viene emesso solo se il dispositivo ha un indirizzo di zona. Un punto che ne è privo **non compare in nessuna delle due hierarchy**, e lo fa in silenzio: nessun errore, nessun fault. Resta comunque raggiungibile normalmente nell'albero del driver Modbus. Se sul tuo impianto il caso è frequente, [segnalalo in una issue](https://github.com/zEhmsy/am8xControl/issues): un livello di raccolta "senza zona" è fattibile, ma non sappiamo ancora quanto serva sui dati reali.
+
+### Display name
+
+Il nome dello slot resta canonico e stabile (`L01S002`) — è necessario perché un re-import ritrovi il punto invece di crearne un doppione. Accanto, nell'albero, viene mostrata l'etichetta del dispositivo.
+
+Il formato si configura nella property `displayNameFormat` del servizio, con i segnaposto `%name%`, `%deviceLabel%`, `%loop%` e `%zone%`. Il default è `%name% — %deviceLabel%`. Per applicare un formato nuovo a un albero già importato, senza rifare l'import, invoca l'action **`applyDisplayNames`** sul servizio (tasto destro → Actions): gira come job, quindi con avanzamento e possibilità di annullare.
+
+> Le etichette che contengono il carattere `%` vengono gestite correttamente: il testo dell'utente è protetto, non viene interpretato come espressione.
+
